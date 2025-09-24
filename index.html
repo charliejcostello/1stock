@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Stock Countdown</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root {
+      --border: #000;
+      --bg: #fff;
+      --text: #000;
+    }
+    html, body {
+      height: 100%;
+    }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-weight: 700; /* black + bold text */
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .card {
+      width: min(680px, 96vw);
+      background: var(--bg);
+      border: 2px solid var(--border);
+      border-radius: 12px;
+      padding: 24px;
+      box-sizing: border-box;
+    }
+    h1, h2, p, label, input, button, span {
+      color: var(--text);
+      font-weight: 700;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 24px;
+      letter-spacing: 0.3px;
+      text-align: center;
+    }
+    .stock {
+      font-size: clamp(48px, 9vw, 88px);
+      text-align: center;
+      margin: 8px 0 4px;
+      line-height: 1;
+    }
+    .label {
+      text-align: center;
+      margin: 0 0 20px;
+      font-size: 16px;
+      letter-spacing: 0.4px;
+      opacity: 0.9;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      justify-content: center;
+      align-items: center;
+      margin: 8px 0 8px;
+    }
+    button {
+      background: var(--bg);
+      color: var(--text);
+      border: 2px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 16px;
+      cursor: pointer;
+      font-size: 16px;
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .inline {
+      display: inline-flex;
+      gap: 8px;
+      align-items: center;
+      border: 2px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 12px;
+      background: var(--bg);
+    }
+    input[type="number"] {
+      width: 70px;
+      background: var(--bg);
+      color: var(--text);
+      border: 2px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-weight: 700;
+      font-size: 16px;
+      -moz-appearance: textfield;
+    }
+    input[type="number"]::-webkit-outer-spin-button,
+    input[type="number"]::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    .countdown {
+      margin-top: 16px;
+    }
+    .bar {
+      height: 14px;
+      border: 2px solid var(--border);
+      border-radius: 8px;
+      position: relative;
+      background: var(--bg);
+      overflow: hidden;
+    }
+    .fill {
+      position: absolute;
+      left: 0;
+      top: 0;
+      height: 100%;
+      width: 0%;
+      background: #000;
+      transition: width 0.1s linear;
+    }
+    .status {
+      margin-top: 8px;
+      text-align: center;
+      font-size: 14px;
+      letter-spacing: 0.3px;
+    }
+    .row {
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .pulse {
+      animation: pulse 0.25s ease-out;
+    }
+    @keyframes pulse {
+      0% { transform: scale(1.0); }
+      50% { transform: scale(1.06); }
+      100% { transform: scale(1.0); }
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>Item: Single SKU</h1>
+
+    <div id="stockNumber" class="stock">25</div>
+    <div class="label">In Stock</div>
+
+    <div class="controls">
+      <button id="sellBtn">Sell 1</button>
+      <button id="restockBtn">Restock +10</button>
+      <button id="resetBtn" title="Reset to default">Reset</button>
+    </div>
+
+    <div class="controls">
+      <span class="inline">
+        <label for="intervalSec">Auto-decrease every</label>
+        <input id="intervalSec" type="number" min="1" step="1" value="5" />
+        <span>sec</span>
+      </span>
+      <div class="row">
+        <button id="startAutoBtn">Start Auto</button>
+        <button id="stopAutoBtn" disabled>Stop Auto</button>
+      </div>
+    </div>
+
+    <section class="countdown" aria-live="polite">
+      <div class="bar" aria-hidden="true">
+        <div id="fill" class="fill"></div>
+      </div>
+      <div id="status" class="status">Auto-decrease is stopped.</div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const stockEl = document.getElementById('stockNumber');
+      const statusEl = document.getElementById('status');
+      const fillEl = document.getElementById('fill');
+
+      const sellBtn = document.getElementById('sellBtn');
+      const restockBtn = document.getElementById('restockBtn');
+      const resetBtn = document.getElementById('resetBtn');
+
+      const startAutoBtn = document.getElementById('startAutoBtn');
+      const stopAutoBtn = document.getElementById('stopAutoBtn');
+      const intervalInput = document.getElementById('intervalSec');
+
+      const DEFAULT_STOCK = 25;
+
+      const state = {
+        stock: DEFAULT_STOCK,
+        auto: false,
+        intervalSec: 5,
+        // Countdown to the next auto-decrease (ms)
+        countdownMs: 0,
+        tickHandle: null
+      };
+
+      function clampInterval(sec) {
+        const n = Number(sec);
+        return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 5;
+      }
+
+      function updateUI() {
+        stockEl.textContent = state.stock;
+
+        // Buttons state
+        sellBtn.disabled = state.stock <= 0;
+        startAutoBtn.disabled = state.auto || state.stock <= 0;
+        stopAutoBtn.disabled = !state.auto;
+
+        // Progress
+        const total = Math.max(1, state.intervalSec) * 1000;
+        const frac = state.auto ? 1 - (state.countdownMs / total) : 0;
+        fillEl.style.width = (Math.max(0, Math.min(1, frac)) * 100).toFixed(1) + '%';
+
+        // Status text
+        if (state.stock <= 0) {
+          statusEl.textContent = 'Out of stock.';
+        } else if (!state.auto) {
+          statusEl.textContent = 'Auto-decrease is stopped.';
+        } else {
+          statusEl.textContent = 'Next decrease in ' + (state.countdownMs / 1000).toFixed(1) + 's';
+        }
+      }
+
+      function pulseStock() {
+        stockEl.classList.remove('pulse');
+        // Force reflow to restart animation
+        void stockEl.offsetWidth;
+        stockEl.classList.add('pulse');
+      }
+
+      function sellOne() {
+        if (state.stock <= 0) return;
+        state.stock -= 1;
+        pulseStock();
+        if (state.stock <= 0) {
+          stopAuto();
+        }
+        updateUI();
+      }
+
+      function restock(n = 10) {
+        state.stock += n;
+        pulseStock();
+        updateUI();
+      }
+
+      function reset() {
+        state.stock = DEFAULT_STOCK;
+        pulseStock();
+        updateUI();
+      }
+
+      function tick() {
+        // Runs every 100ms while auto is active
+        state.countdownMs -= 100;
+
+        if (state.countdownMs <= 0) {
+          sellOne();
+          if (state.stock > 0) {
+            state.countdownMs = state.intervalSec * 1000;
+          } else {
+            // Stock hit 0; stop auto inside sellOne()
+            return;
+          }
+        }
+        updateUI();
+      }
+
+      function startAuto() {
+        if (state.auto || state.stock <= 0) return;
+        state.intervalSec = clampInterval(intervalInput.value);
+        state.countdownMs = state.intervalSec * 1000;
+        state.auto = true;
+        state.tickHandle = setInterval(tick, 100);
+        updateUI();
+      }
+
+      function stopAuto() {
+        if (!state.auto) return;
+        state.auto = false;
+        state.countdownMs = 0;
+        if (state.tickHandle) {
+          clearInterval(state.tickHandle);
+          state.tickHandle = null;
+        }
+        updateUI();
+      }
+
+      // Event wiring
+      sellBtn.addEventListener('click', sellOne);
+      restockBtn.addEventListener('click', () => restock(10));
+      resetBtn.addEventListener('click', reset);
+
+      startAutoBtn.addEventListener('click', startAuto);
+      stopAutoBtn.addEventListener('click', stopAuto);
+
+      intervalInput.addEventListener('change', () => {
+        const val = clampInterval(intervalInput.value);
+        intervalInput.value = String(val);
+        state.intervalSec = val;
+        if (state.auto) {
+          // Re-sync countdown to the new interval length
+          state.countdownMs = state.intervalSec * 1000;
+          updateUI();
+        }
+      });
+
+      // Initial render
+      updateUI();
+    })();
+  </script>
+</body>
+</html>
